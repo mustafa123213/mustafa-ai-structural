@@ -1,19 +1,27 @@
-# Mustafa AI Structural
+# مِعمار | استوديو التحليل الإنشائي
 
-A public 2D Euler-Bernoulli frame/truss stiffness-engine app with a React interface and FastAPI backend.
+تطبيق عربي تفاعلي لتحليل كمرة بسيطة الارتكاز باستخدام عنصر الإطار ثنائي الأبعاد بطريقة الجساءة المباشرة.
 
-## Frontend
+## تشغيل الواجهة
 
 ```bash
-npm install
+npm ci
 npm test
 npm run build
 npm run dev
 ```
 
-## Backend
+يدعم النموذج التجريبي حملًا مركزًا في منتصف البحر أو حملًا موزعًا منتظمًا، مع إدخال البحر ومعامل المرونة ومساحة المقطع وعزم القصور. تعرض النتائج ردود الأفعال ومخططات القص والعزم والهبوط، ويمكن تنزيل محطات التحليل بصيغة CSV. تُحفظ مدخلات النموذج محليًا في المتصفح.
+
+## تشغيل واجهة API
 
 ```bash
-pip install fastapi uvicorn
+python -m venv .venv
+. .venv/bin/activate
+pip install -r backend/requirements.txt
 uvicorn backend.main:app --reload
 ```
+
+## نطاق الاستخدام
+
+المخرجات للتحليل الأولي، ولا تشمل حتى الآن تصميم الخرسانة المسلحة أو الفولاذ، أو التحليل ثلاثي الأبعاد، أو تأثيرات اللاخطية. يجب مراجعة النتائج والتصميم بواسطة مهندس إنشائي مؤهل.

@@ -32,7 +32,8 @@ function solveLinearSystem(A: number[][], b: number[]): number[] | null {
       for (let j = col; j <= n; j++) M[row][j] -= factor * M[col][j];
     }
   }
-  return M.map((row) => row[n]);
+  const solution = M.map((row) => row[n]);
+  return solution.every(Number.isFinite) ? solution : null;
 }
 
 function matMul(A: number[][], B: number[][]): number[][] {
@@ -66,6 +67,18 @@ export function solve2DFrame(
   });
 
   const nodeIndex = new Map(nodes.map((node, i) => [node.id, i]));
+  if (nodeIndex.size !== nodes.length) return empty("Node IDs must be unique.");
+  for (const node of nodes) {
+    if (!Number.isFinite(node.x) || !Number.isFinite(node.y)) {
+      return empty(`Node (${node.id}) has invalid coordinates.`);
+    }
+  }
+  for (const load of nodalLoads) {
+    if (!nodeIndex.has(load.nodeId)) return empty(`Load references missing node (${load.nodeId}).`);
+    if (![load.fx, load.fy, load.mz].every(Number.isFinite)) {
+      return empty(`Load at node (${load.nodeId}) contains a non-finite value.`);
+    }
+  }
   const totalDofs = nodes.length * 3;
   const K = Array.from({ length: totalDofs }, () => Array(totalDofs).fill(0));
   const F = Array(totalDofs).fill(0);
@@ -108,6 +121,15 @@ export function solve2DFrame(
         !Number.isFinite(element.areaM2) || element.areaM2 <= 0 ||
         !Number.isFinite(element.inertiaM4) || element.inertiaM4 <= 0) {
       return empty(`Element (${element.id}) has invalid material or section properties.`);
+    }
+    if (element.udlLocalY !== undefined && !Number.isFinite(element.udlLocalY)) {
+      return empty(`Element (${element.id}) has an invalid distributed load.`);
+    }
+    if (element.pointLoadLocalY) {
+      const { p, aFromI } = element.pointLoadLocalY;
+      if (!Number.isFinite(p) || !Number.isFinite(aFromI) || aFromI < 0 || aFromI > L) {
+        return empty(`Element (${element.id}) has an invalid point load or load position.`);
+      }
     }
 
     const c = dx / L;
@@ -208,30 +230,41 @@ export function solve2DFrame(
     }
   });
 
-  const elementsResult = cache.map(({ element, length: L, c, s, kLocal, T, fEqLocal, dofs }) => {
+  const elementsResult = cache.map(({ element, length: L, kLocal, T, fEqLocal, dofs }) => {
     const uLocal = matVec(T, dofs.map((dof) => U[dof]));
     const kuLocal = matVec(kLocal, uLocal);
     const localEndForces = kuLocal.map((value, i) => value - fEqLocal[i]);
     const stations: StationResult2D[] = [];
+    const EI = element.eModulusPa * element.inertiaM4;
+    const m0 = -localEndForces[2];
+    const v0 = localEndForces[1];
+    const vAtI = uLocal[1];
+    const rotationAtI = uLocal[2];
 
-    for (let step = 0; step <= 10; step++) {
-      const x = L * step / 10;
+    for (let step = 0; step <= 40; step++) {
+      const x = L * step / 40;
       const w = element.udlLocalY ?? 0;
       let pointV = 0;
       let pointMoment = 0;
+      let pointDeflection = 0;
       if (element.pointLoadLocalY && x >= element.pointLoadLocalY.aFromI) {
         pointV = element.pointLoadLocalY.p;
         pointMoment = element.pointLoadLocalY.p * (x - element.pointLoadLocalY.aFromI);
+        pointDeflection = element.pointLoadLocalY.p * (x - element.pointLoadLocalY.aFromI) ** 3 / 6;
       }
       const shearV = localEndForces[1] + w * x + pointV;
-      const momentM = -localEndForces[2] + localEndForces[1] * x + w * x * x / 2 + pointMoment;
+      const momentM = m0 + v0 * x + w * x * x / 2 + pointMoment;
+      const deflection =
+        vAtI +
+        rotationAtI * x +
+        (m0 * x * x / 2 + v0 * x ** 3 / 6 + w * x ** 4 / 24 + pointDeflection) / EI;
 
       stations.push({
         xLocal: Number(x.toFixed(4)),
         axialN: Number(localEndForces[3].toFixed(2)),
         shearV: Number(shearV.toFixed(2)),
         momentM: Number(momentM.toFixed(2)),
-        deflectionVLocal: 0,
+        deflectionVLocal: deflection,
       });
     }
 

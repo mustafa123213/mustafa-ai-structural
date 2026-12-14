@@ -6,44 +6,27 @@ const E = 200e9;
 const I = 1e-6;
 const A = 0.01;
 
-function beam(L: number) {
-  const nodes: Node2D[] = [
-    { id: "i", x: 0, y: 0, restraint: { ux: true, uy: true, rz: false } },
-    { id: "j", x: L, y: 0, restraint: { ux: false, uy: true, rz: false } },
-  ];
-  const element: Element2D = {
-    id: "b1", nodeI: "i", nodeJ: "j",
-    eModulusPa: E, areaM2: A, inertiaM4: I,
-  };
-  return { nodes, element };
-}
-
 describe("2D Euler-Bernoulli frame solver", () => {
   it("solves central point load on a simply supported beam", () => {
     const L = 6;
-    const { nodes, element } = beam(L);
     const P = 10000;
-    const result = solve2DFrame(nodes, [element], [
-      { nodeId: "i", fx: 0, fy: 0, mz: 0 },
-    ]);
-    // Replace with a mid-span node for meaningful deformation.
-    const midNodes: Node2D[] = [
-      nodes[0],
+    const nodes: Node2D[] = [
+      { id: "i", x: 0, y: 0, restraint: { ux: true, uy: true, rz: false } },
       { id: "m", x: L / 2, y: 0, restraint: { ux: false, uy: false, rz: false } },
-      nodes[1],
+      { id: "j", x: L, y: 0, restraint: { ux: false, uy: true, rz: false } },
     ];
-    midNodes[1].restraint.uy = false;
-    const midElement1 = { ...element, id: "b1", nodeJ: "m" };
-    const midElement2 = { ...element, id: "b2", nodeI: "m", nodeJ: "j" };
-    midNodes[0].restraint.rz = false;
-    midNodes[2].restraint.rz = false;
-    const loaded = solve2DFrame(midNodes, [midElement1, midElement2], [
+    const elements: Element2D[] = [
+      { id: "b1", nodeI: "i", nodeJ: "m", eModulusPa: E, areaM2: A, inertiaM4: I },
+      { id: "b2", nodeI: "m", nodeJ: "j", eModulusPa: E, areaM2: A, inertiaM4: I },
+    ];
+    const loaded = solve2DFrame(nodes, elements, [
       { nodeId: "m", fx: 0, fy: -P, mz: 0 },
     ]);
     expect(loaded.converged).toBe(true);
     expect(Math.abs(loaded.supportReactions.i.ry - P / 2)).toBeLessThan(P * 1e-4);
     expect(Math.abs(loaded.supportReactions.j.ry - P / 2)).toBeLessThan(P * 1e-4);
     expect(Math.abs(loaded.nodalDisplacements.m.uy + P * L ** 3 / (48 * E * I))).toBeLessThan(1e-7);
+    expect(Math.abs(Math.abs(loaded.elements[0].stations.at(-1)!.momentM) - P * L / 4)).toBeLessThan(1e-3);
   });
 
   it("solves a cantilever tip load", () => {
@@ -64,6 +47,7 @@ describe("2D Euler-Bernoulli frame solver", () => {
     expect(Math.abs(result.supportReactions.i.ry - P)).toBeLessThan(P * 1e-6);
     expect(Math.abs(result.supportReactions.i.mz - P * L)).toBeLessThan(P * L * 1e-6);
     expect(Math.abs(result.nodalDisplacements.j.uy + P * L ** 3 / (3 * E * I))).toBeLessThan(1e-7);
+    expect(Math.abs(result.elements[0].stations.at(-1)!.deflectionVLocal - result.nodalDisplacements.j.uy)).toBeLessThan(1e-9);
   });
 
   it("solves a simply supported beam with UDL", () => {
@@ -88,6 +72,9 @@ describe("2D Euler-Bernoulli frame solver", () => {
     expect(Math.abs(result.supportReactions.j.ry - w * L / 2)).toBeLessThan(1e-3);
     const midStation = result.elements[0].stations.at(-1)!;
     expect(Math.abs(Math.abs(midStation.momentM) - w * L ** 2 / 8)).toBeLessThan(1);
+    expect(Math.abs(result.nodalDisplacements.m.uy + 5 * w * L ** 4 / (384 * E * I))).toBeLessThan(1e-8);
+    expect(midStation.deflectionVLocal).toBeLessThan(0);
+    expect(Math.abs(result.elements[1].stations[0].deflectionVLocal - result.nodalDisplacements.m.uy)).toBeLessThan(1e-9);
   });
 
   it("preserves equilibrium for an inclined element", () => {
