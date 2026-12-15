@@ -84,6 +84,24 @@ button:focus-visible, input:focus-visible { outline: 2px solid #65d8c3; outline-
 .input-wrap input::-webkit-inner-spin-button { opacity: .48; }
 .input-wrap > span { min-width: 48px; color: #8492a5; text-align: center; font: 10px "Inter", sans-serif; border-left: 1px solid #202b39; padding: 0 7px; }
 .field-hint { color: #78889d; font-size: 10px; line-height: 1.7; margin: 7px 0 0; }
+.position-control { display: block; margin-top: 15px; }
+.position-heading { display: flex; justify-content: space-between; align-items: center; color: #bdc7d4; font-size: 10px; }
+.position-heading strong { color: #aaf1e2; font: 11px Arial, sans-serif; }
+.position-slider {
+  appearance: none; width: 100%; height: 5px; display: block; margin: 12px 0 5px;
+  border: 0; border-radius: 99px;
+  background: linear-gradient(to right, #55d6be 0 var(--slider-progress), #293747 var(--slider-progress) 100%);
+  cursor: pointer;
+}
+.position-slider::-webkit-slider-thumb {
+  appearance: none; width: 15px; height: 15px; border: 3px solid #0e171f;
+  border-radius: 50%; background: #71e2cb; box-shadow: 0 0 0 1px #55d6be;
+}
+.position-slider::-moz-range-thumb {
+  width: 10px; height: 10px; border: 3px solid #0e171f;
+  border-radius: 50%; background: #71e2cb; box-shadow: 0 0 0 1px #55d6be;
+}
+.position-endpoints { display: flex; justify-content: space-between; color: #74849a; font: 9px Arial, sans-serif; }
 .material-chip { margin-top: 13px; border: 1px solid #253342; background: rgba(17, 26, 38, .8); border-radius: 7px; padding: 8px 9px; display: flex; align-items: center; gap: 8px; color: #bfcbd8; font-size: 10px; }
 .material-chip span:last-child { margin-right: auto; color: #8492a5; font: 10px "Inter", sans-serif; }
 .material-dot { width: 7px; height: 7px; border-radius: 50%; background: #9eacbd; }

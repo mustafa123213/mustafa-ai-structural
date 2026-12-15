@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { solve2DFrame } from "./engine/stiffness2d";
 import type { Element2D, Node2D, Solve2DResult } from "./types/structural";
 
@@ -11,6 +11,7 @@ interface ModelInputs {
   span: number;
   load: number;
   loadKind: LoadKind;
+  pointRatio: number;
   eGpa: number;
   areaCm2: number;
   inertiaCm4: number;
@@ -20,6 +21,7 @@ const DEFAULT_INPUTS: ModelInputs = {
   span: 6,
   load: 10,
   loadKind: "point",
+  pointRatio: 0.5,
   eGpa: 200,
   areaCm2: 100,
   inertiaCm4: 5000,
@@ -30,13 +32,18 @@ function readSavedModel(): ModelInputs {
     const saved = window.localStorage.getItem("mustafa-structural-model");
     if (!saved) return DEFAULT_INPUTS;
     const parsed = JSON.parse(saved) as Partial<ModelInputs>;
-    const model = { ...DEFAULT_INPUTS, ...parsed };
+    const model = {
+      ...DEFAULT_INPUTS,
+      ...parsed,
+      pointRatio: parsed.pointRatio ?? DEFAULT_INPUTS.pointRatio,
+    };
     if (
       !Number.isFinite(model.span) ||
       !Number.isFinite(model.load) ||
       !Number.isFinite(model.eGpa) ||
       !Number.isFinite(model.areaCm2) ||
       !Number.isFinite(model.inertiaCm4) ||
+      !Number.isFinite(model.pointRatio) ||
       (model.loadKind !== "point" && model.loadKind !== "udl")
     ) return DEFAULT_INPUTS;
     return model;
@@ -59,6 +66,9 @@ function validate(model: ModelInputs): string | null {
   if (!Number.isFinite(model.load) || model.load <= 0) {
     return "قيمة الحمل يجب أن تكون أكبر من صفر.";
   }
+  if (model.loadKind === "point" && (model.pointRatio < 0.05 || model.pointRatio > 0.95)) {
+    return "موضع الحمل المركز يجب أن يكون بين 5% و95% من البحر.";
+  }
   if (!Number.isFinite(model.eGpa) || model.eGpa <= 0 || model.eGpa > 1000) {
     return "أدخل معامل مرونة موجبًا وبحد أقصى 1000 جيجاباسكال.";
   }
@@ -74,9 +84,12 @@ function validate(model: ModelInputs): string | null {
 function useAnalysis(model: ModelInputs, error: string | null): Solve2DResult | null {
   return useMemo(() => {
     if (error) return null;
+    const loadPosition = model.loadKind === "point"
+      ? model.span * model.pointRatio
+      : model.span / 2;
     const nodes: Node2D[] = [
       { id: "A", x: 0, y: 0, restraint: { ux: true, uy: true, rz: false } },
-      { id: "C", x: model.span / 2, y: 0, restraint: { ux: false, uy: false, rz: false } },
+      { id: "C", x: loadPosition, y: 0, restraint: { ux: false, uy: false, rz: false } },
       { id: "B", x: model.span, y: 0, restraint: { ux: false, uy: true, rz: false } },
     ];
     const shared = {
@@ -93,7 +106,7 @@ function useAnalysis(model: ModelInputs, error: string | null): Solve2DResult | 
       ? [{ nodeId: "C", fx: 0, fy: -model.load * 1000, mz: 0 }]
       : [];
     return solve2DFrame(nodes, elements, loads);
-  }, [model, error]);
+  }, [model.span, model.load, model.loadKind, model.pointRatio, model.eGpa, model.areaCm2, model.inertiaCm4, error]);
 }
 
 function BeamDiagram({
@@ -107,12 +120,16 @@ function BeamDiagram({
   const right = 990;
   const baseline = 126;
   const midpoint = (left + right) / 2;
-  const samples = result?.elements.flatMap((element, index) =>
-    element.stations.map((station) => ({
-      x: left + (index * element.lengthM + station.xLocal) / model.span * (right - left),
+  const loadX = left + (model.loadKind === "point" ? model.pointRatio : 0.5) * (right - left);
+  let xOffset = 0;
+  const samples = result?.elements.flatMap((element) => {
+    const elementSamples = element.stations.map((station) => ({
+      x: left + (xOffset + station.xLocal) / model.span * (right - left),
       v: station.deflectionVLocal,
-    })),
-  ) ?? [];
+    }));
+    xOffset += element.lengthM;
+    return elementSamples;
+  }) ?? [];
   const maxDeflection = Math.max(0, ...samples.map((sample) => Math.abs(sample.v)));
   const deflectedPath = samples.map((sample, index) =>
     `${index === 0 ? "M" : "L"}${sample.x.toFixed(2)},${(
@@ -138,7 +155,7 @@ function BeamDiagram({
         <path className="beam-deflected" d={deflectedPath} />
       )}
       <circle className="beam-joint" cx={left} cy={baseline} r="5" />
-      <circle className="beam-joint" cx={midpoint} cy={baseline} r="5" />
+      <circle className="beam-joint" cx={loadX} cy={baseline} r="5" />
       <circle className="beam-joint" cx={right} cy={baseline} r="5" />
 
       <path className="support-shape" d={`M${left} ${baseline + 7} l-20 30 h40 z`} />
@@ -148,13 +165,13 @@ function BeamDiagram({
       <circle className="support-roller" cx={right + 10} cy={baseline + 38} r="4" />
       <line className="support-ground" x1={right - 27} y1={baseline + 45} x2={right + 27} y2={baseline + 45} />
       <text className="svg-node-label" x={left} y={baseline - 16} textAnchor="middle">A</text>
-      <text className="svg-node-label" x={midpoint} y={baseline - 16} textAnchor="middle">C</text>
+      <text className="svg-node-label" x={loadX} y={baseline - 16} textAnchor="middle">C</text>
       <text className="svg-node-label" x={right} y={baseline - 16} textAnchor="middle">B</text>
 
       {model.loadKind === "point" ? (
         <>
-          <line className="load-arrow" x1={midpoint} y1="26" x2={midpoint} y2="91" markerEnd="url(#arrow-load)" />
-          <text className="svg-load-label" x={midpoint + 12} y="39">{format(model.load)} kN</text>
+          <line className="load-arrow" x1={loadX} y1="26" x2={loadX} y2="91" markerEnd="url(#arrow-load)" />
+          <text className="svg-load-label" x={loadX + 12} y="39">{format(model.load)} kN</text>
         </>
       ) : (
         <>
@@ -290,9 +307,19 @@ export default function App() {
     (max, element) => Math.max(max, ...element.stations.map((station) => Math.abs(station.shearV))),
     0,
   ) ?? 0;
-  const midDeflection = result?.converged
-    ? Math.abs(result.nodalDisplacements.C.uy) * 1000
-    : 0;
+  let stationOffset = 0;
+  const deflectionStations = result?.elements.flatMap((element) => {
+    const samples = element.stations.map((station) => ({
+      x: stationOffset + station.xLocal,
+      deflection: station.deflectionVLocal,
+    }));
+    stationOffset += element.lengthM;
+    return samples;
+  }) ?? [];
+  const maximumDeflection = deflectionStations.reduce(
+    (max, station) => Math.abs(station.deflection) > Math.abs(max.deflection) ? station : max,
+    { x: 0, deflection: 0 },
+  );
   const residual = result?.equilibriumResidual;
 
   function update<K extends keyof ModelInputs>(key: K, value: ModelInputs[K]) {
@@ -348,7 +375,28 @@ export default function App() {
               suffix={inputs.loadKind === "point" ? "kN" : "kN/m"}
               value={inputs.load} min={0.01} step={0.5}
               onChange={(value) => update("load", value)} />
-            <p className="field-hint">اتجاه الحمل إلى الأسفل، ويقع الحمل المركز في منتصف البحر.</p>
+            <p className="field-hint">اتجاه الحمل إلى الأسفل، ومكانه قابل للتغيير على طول البحر.</p>
+            {inputs.loadKind === "point" && (
+              <label className="position-control">
+                <span className="position-heading">
+                  <span>موضع الحمل من الطرف الأيسر</span>
+                  <strong dir="ltr">{format(inputs.pointRatio * 100, 0)}%</strong>
+                </span>
+                <input
+                  aria-label="موضع الحمل كنسبة من البحر"
+                  className="position-slider"
+                  dir="ltr"
+                  type="range"
+                  min="0.05"
+                  max="0.95"
+                  step="0.01"
+                  value={inputs.pointRatio}
+                  onChange={(event) => update("pointRatio", Number(event.target.value))}
+                  style={{ "--slider-progress": `${((inputs.pointRatio - 0.05) / 0.9) * 100}%` } as CSSProperties}
+                />
+                <span className="position-endpoints" dir="ltr"><span>5%</span><span>95%</span></span>
+              </label>
+            )}
           </div>
 
           <div className="form-section">
@@ -401,8 +449,8 @@ export default function App() {
               <div className="metrics-grid">
                 <Metric label="أقصى عزم انحناء" value={format(maxMoment / 1000)} unit="kN·m" accent="teal" detail="القيمة المطلقة على طول الكمرة" />
                 <Metric label="أقصى قوة قص" value={format(maxShear / 1000)} unit="kN" accent="amber" detail="القيمة المطلقة على طول الكمرة" />
-                <Metric label="هبوط منتصف البحر" value={format(midDeflection, 3)} unit="mm" accent="violet" detail={`نسبة البحر إلى الهبوط ${midDeflection > 0 ? `L/${format(inputs.span * 1000 / midDeflection, 0)}` : "—"}`} />
-                <Metric label="رد الفعل عند كل مسند" value={format(result.supportReactions.A.ry / 1000)} unit="kN" accent="blue" detail="للحمل المتماثل على البحر" />
+                <Metric label="أقصى هبوط" value={format(Math.abs(maximumDeflection.deflection) * 1000, 3)} unit="mm" accent="violet" detail={`عند x = ${format(maximumDeflection.x, 2)} m من A`} />
+                <Metric label="رد فعل المسند الأيسر" value={format(result.supportReactions.A.ry / 1000)} unit="kN" accent="blue" detail={`المسند الأيمن: ${format(result.supportReactions.B.ry / 1000)} kN`} />
               </div>
 
               <section className="panel analysis-panel">

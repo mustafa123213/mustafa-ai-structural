@@ -77,6 +77,33 @@ describe("2D Euler-Bernoulli frame solver", () => {
     expect(Math.abs(result.elements[1].stations[0].deflectionVLocal - result.nodalDisplacements.m.uy)).toBeLessThan(1e-9);
   });
 
+  it("solves an off-center point load with the correct reactions and deflection", () => {
+    const L = 6;
+    const a = 2;
+    const b = L - a;
+    const P = 9000;
+    const nodes: Node2D[] = [
+      { id: "i", x: 0, y: 0, restraint: { ux: true, uy: true, rz: false } },
+      { id: "m", x: a, y: 0, restraint: { ux: false, uy: false, rz: false } },
+      { id: "j", x: L, y: 0, restraint: { ux: false, uy: true, rz: false } },
+    ];
+    const elements: Element2D[] = [
+      { id: "b1", nodeI: "i", nodeJ: "m", eModulusPa: E, areaM2: A, inertiaM4: I },
+      { id: "b2", nodeI: "m", nodeJ: "j", eModulusPa: E, areaM2: A, inertiaM4: I },
+    ];
+    const result = solve2DFrame(nodes, elements, [
+      { nodeId: "m", fx: 0, fy: -P, mz: 0 },
+    ]);
+
+    expect(result.converged).toBe(true);
+    expect(result.supportReactions.i.ry).toBeCloseTo(P * b / L, 6);
+    expect(result.supportReactions.j.ry).toBeCloseTo(P * a / L, 6);
+    expect(Math.abs(result.nodalDisplacements.m.uy)).toBeCloseTo(P * a ** 2 * b ** 2 / (3 * E * I * L), 8);
+    expect(Math.abs(result.elements[0].stations.at(-1)!.momentM)).toBeCloseTo(P * a * b / L, 5);
+    expect(Math.abs(result.equilibriumResidual.sumFy)).toBeLessThan(1e-5);
+    expect(Math.abs(result.equilibriumResidual.sumMzAboutOrigin)).toBeLessThan(1e-5);
+  });
+
   it("preserves equilibrium for an inclined element", () => {
     const nodes: Node2D[] = [
       { id: "i", x: 0, y: 0, restraint: { ux: true, uy: true, rz: true } },
